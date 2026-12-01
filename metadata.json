@@ -1,0 +1,6 @@
+{
+  "name": "نواف سلكت | متجر إلكتروني ولوحة تحكم",
+  "description": "متجر إلكتروني متكامل لإدارة الطلبات والمخزون مع رمز تتبع فريد لكل عملية شراء وتنبيهات بريدية فورية ولوحة تحكم تحليلية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
