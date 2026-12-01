@@ -8,7 +8,6 @@ import {
   products,
 } from '@/src/db/schema.ts';
 import { verifyAdminRequest } from '@/src/lib/admin-auth.ts';
-import { ensureCatalogSeeded } from '@/src/lib/seed.ts';
 import { getOrCreateSiteSettings } from '@/src/lib/site-settings.ts';
 
 export const dynamic = 'force-dynamic';
@@ -23,8 +22,6 @@ export async function GET(request: Request) {
   }
 
   try {
-    await ensureCatalogSeeded();
-
     const [allProducts, allOrders, allItems, allNotifications, settings] =
       await Promise.all([
         db.select().from(products).orderBy(asc(products.id)),
