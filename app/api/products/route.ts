@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { asc, eq } from 'drizzle-orm';
 import { db } from '@/src/db/index.ts';
 import { products } from '@/src/db/schema.ts';
-import { ensureCatalogSeeded } from '@/src/lib/seed.ts';
 import { verifyAdminRequest } from '@/src/lib/admin-auth.ts';
 import { getOrCreateSiteSettings } from '@/src/lib/site-settings.ts';
 
@@ -10,7 +9,6 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    await ensureCatalogSeeded();
     const admin = await verifyAdminRequest(request);
 
     const [rows, settings] = await Promise.all([
