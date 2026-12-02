@@ -119,12 +119,53 @@ export const siteSettings = pgTable('site_settings', {
       'الرمز الفريد للطلب: {{trackingCode}}\nاسم العميل: {{customerName}}\nالبريد الإلكتروني: {{customerEmail}}\nملاحظات العميل: {{notes}}\n\nتفاصيل المنتجات:\n{{itemsList}}\n\nالإجمالي الكلي: {{totalAmount}} ر.س\nالتاريخ: {{date}}'
     ),
   emailFooterText: text('email_footer_text').notNull(),
+  adminWhatsappNumber: text('admin_whatsapp_number')
+    .notNull()
+    .default('966551892755'),
+  whatsappAdminEnabled: boolean('whatsapp_admin_enabled')
+    .notNull()
+    .default(true),
+  whatsappCustomerEnabled: boolean('whatsapp_customer_enabled')
+    .notNull()
+    .default(true),
+  whatsappAdminTemplate: text('whatsapp_admin_template')
+    .notNull()
+    .default(
+      '🔔 *طلب جديد في {{brandName}}*\n\nرقم التتبع: *{{trackingCode}}*\nالعميل: {{customerName}}\nالجوال: {{phone}}\nالبريد: {{customerEmail}}\n\n*المنتجات:*\n{{itemsList}}\n\nالإجمالي: *{{totalAmount}} ر.س*\nملاحظات: {{notes}}'
+    ),
+  whatsappCustomerTemplate: text('whatsapp_customer_template')
+    .notNull()
+    .default(
+      'مرحباً {{customerName}} 👋\nتم استلام طلبك في *{{brandName}}* بنجاح!\n\nرمز التتبع الخاص بك: *{{trackingCode}}*\nالإجمالي: {{totalAmount}} ر.س\n\nيمكنك متابعة حالة طلبك في أي وقت عبر المتجر باستخدام رمز التتبع.'
+    ),
+  whatsappStatusTemplate: text('whatsapp_status_template')
+    .notNull()
+    .default(
+      'مرحباً {{customerName}}،\nتم تحديث حالة طلبك رقم *{{trackingCode}}* في *{{brandName}}* إلى: *{{statusLabel}}*\n\nشكراً لتسوقك معنا!'
+    ),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const whatsappNotifications = pgTable('whatsapp_notifications', {
+  id: serial('id').primaryKey(),
+  orderId: integer('order_id').references(() => orders.id, {
+    onDelete: 'cascade',
+  }),
+  trackingCode: text('tracking_code').notNull(),
+  recipientType: text('recipient_type').notNull().default('admin'),
+  recipientPhone: text('recipient_phone').notNull(),
+  customerName: text('customer_name').notNull(),
+  messageBody: text('message_body').notNull(),
+  deliveryStatus: text('delivery_status').notNull().default('logged'),
+  whapiMessageId: text('whapi_message_id'),
+  errorMessage: text('error_message'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 export const ordersRelations = relations(orders, ({ many }) => ({
   items: many(orderItems),
   notifications: many(emailNotifications),
+  whatsappNotifications: many(whatsappNotifications),
 }));
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
@@ -147,3 +188,14 @@ export const emailNotificationsRelations = relations(
     }),
   })
 );
+
+export const whatsappNotificationsRelations = relations(
+  whatsappNotifications,
+  ({ one }) => ({
+    order: one(orders, {
+      fields: [whatsappNotifications.orderId],
+      references: [orders.id],
+    }),
+  })
+);
+

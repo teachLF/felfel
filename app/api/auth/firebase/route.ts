@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { ensureDatabaseTables } from '@/src/db/bootstrap.ts';
 import { db } from '@/src/db/index.ts';
 import { users } from '@/src/db/schema.ts';
 import { adminAuth } from '@/src/lib/firebase-admin.ts';
@@ -15,6 +16,7 @@ export async function POST(request: Request) {
 
   const idToken = authHeader.slice('Bearer '.length).trim();
   try {
+    await ensureDatabaseTables();
     const decoded = await adminAuth.verifyIdToken(idToken);
     const email = (decoded.email || '').trim().toLowerCase();
     const isAdmin = isAllowedAdminEmail(email);

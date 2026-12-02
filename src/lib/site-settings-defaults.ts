@@ -31,6 +31,12 @@ export interface SiteSettingsValues {
   emailIntroText: string;
   emailBodyTemplate: string;
   emailFooterText: string;
+  adminWhatsappNumber: string;
+  whatsappAdminEnabled: boolean;
+  whatsappCustomerEnabled: boolean;
+  whatsappAdminTemplate: string;
+  whatsappCustomerTemplate: string;
+  whatsappStatusTemplate: string;
 }
 
 export const DEFAULT_SITE_SETTINGS: SiteSettingsValues = {
@@ -77,6 +83,15 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsValues = {
     'الرمز الفريد للطلب: {{trackingCode}}\nاسم العميل: {{customerName}}\nالبريد الإلكتروني: {{customerEmail}}\nملاحظات العميل: {{notes}}\n\nتفاصيل المنتجات:\n{{itemsList}}\n\nالإجمالي الكلي: {{totalAmount}} ر.س\nالتاريخ: {{date}}',
   emailFooterText:
     'تم إرسال هذا التنبيه تلقائياً من نظام إدارة المتجر لمتابعة الطلب وتجهيزه.',
+  adminWhatsappNumber: '966551892755',
+  whatsappAdminEnabled: true,
+  whatsappCustomerEnabled: true,
+  whatsappAdminTemplate:
+    '🔔 *طلب جديد في {{brandName}}*\n\nرقم التتبع: *{{trackingCode}}*\nالعميل: {{customerName}}\nالجوال: {{phone}}\nالبريد: {{customerEmail}}\n\n*المنتجات:*\n{{itemsList}}\n\nالإجمالي: *{{totalAmount}} ر.س*\nملاحظات: {{notes}}',
+  whatsappCustomerTemplate:
+    'مرحباً {{customerName}} 👋\nتم استلام طلبك في *{{brandName}}* بنجاح!\n\nرمز التتبع الخاص بك: *{{trackingCode}}*\nالإجمالي: {{totalAmount}} ر.س\n\nيمكنك متابعة حالة طلبك في أي وقت عبر المتجر باستخدام رمز التتبع.',
+  whatsappStatusTemplate:
+    'مرحباً {{customerName}}،\nتم تحديث حالة طلبك رقم *{{trackingCode}}* في *{{brandName}}* إلى: *{{statusLabel}}*\n\nشكراً لتسوقك معنا!',
 };
 
 export function renderEmailTemplate(

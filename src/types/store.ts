@@ -51,6 +51,7 @@ export interface Order {
   trackingCode: string;
   customerName: string;
   customerEmail: string;
+  phone: string;
   status: OrderStatus;
   totalAmount: number;
   itemsCount: number;
@@ -72,6 +73,20 @@ export interface EmailNotification {
   bodyHtml: string;
   deliveryStatus: string;
   deliveryProvider: string;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export interface WhatsappNotification {
+  id: number;
+  orderId: number | null;
+  trackingCode: string;
+  recipientType: 'admin' | 'customer' | 'test' | string;
+  recipientPhone: string;
+  customerName: string;
+  messageBody: string;
+  deliveryStatus: string;
+  whapiMessageId: string | null;
   errorMessage: string | null;
   createdAt: string;
 }
@@ -111,6 +126,8 @@ export interface AdminOverviewData {
   products: Product[];
   orders: Order[];
   notifications: EmailNotification[];
+  whatsappNotifications: WhatsappNotification[];
+  whapiConfigured: boolean;
   analytics: AdminAnalytics;
 }
 

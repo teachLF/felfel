@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db } from '@/src/db/index.ts';
 import { orderItems, orders, products } from '@/src/db/schema.ts';
 import { verifyAdminRequest } from '@/src/lib/admin-auth.ts';
+import { dispatchWhatsappStatusUpdate } from '@/src/lib/whatsapp.ts';
 
 const ALLOWED_STATUSES = new Set([
   'pending',
@@ -43,7 +44,7 @@ export async function PATCH(
       );
     }
 
-    const updatedOrder = await db.transaction(async (tx) => {
+    const txResult = await db.transaction(async (tx) => {
       const [existing] = await tx
         .select()
         .from(orders)
@@ -82,14 +83,22 @@ export async function PATCH(
         .where(eq(orders.id, orderId))
         .returning();
 
-      return updated;
+      return { updated, previousStatus: existing.status };
     });
 
-    if (!updatedOrder) {
+    if (!txResult) {
       return NextResponse.json({ error: 'الطلب غير موجود.' }, { status: 404 });
     }
 
-    return NextResponse.json({ order: updatedOrder });
+    if (txResult.previousStatus !== txResult.updated.status) {
+      try {
+        await dispatchWhatsappStatusUpdate(txResult.updated);
+      } catch (waErr) {
+        console.error('Failed to send WhatsApp status update:', waErr);
+      }
+    }
+
+    return NextResponse.json({ order: txResult.updated });
   } catch (error) {
     console.error('Failed to update order status:', error);
     return NextResponse.json(

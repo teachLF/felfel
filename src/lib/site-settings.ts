@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { ensureDatabaseTables } from '../db/bootstrap.ts';
 import { db } from '../db/index.ts';
 import { siteSettings } from '../db/schema.ts';
 import {
@@ -14,6 +15,7 @@ export {
 };
 
 export async function getOrCreateSiteSettings() {
+  await ensureDatabaseTables();
   const [existing] = await db
     .select()
     .from(siteSettings)

@@ -11,7 +11,9 @@ import {
   Edit3,
   LogOut,
   Mail,
+  MessageCircle,
   Package,
+  Phone,
   Plus,
   RefreshCw,
   Search,
@@ -27,6 +29,7 @@ import {
   OrderStatus,
   Product,
   STUDIO_IMAGE_PRESETS,
+  WhatsappNotification,
 } from '@/src/types/store.ts';
 import { ProductImage } from './ProductImage.tsx';
 import { AnalyticsCharts } from './AnalyticsCharts.tsx';
@@ -109,11 +112,16 @@ export function AdminDashboard({
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
   const [markingReadId, setMarkingReadId] = useState<number | null>(null);
   const [resendingId, setResendingId] = useState<number | null>(null);
+  const [resendingWaId, setResendingWaId] = useState<number | null>(null);
+  const [testingWa, setTestingWa] = useState(false);
+  const [notifChannelTab, setNotifChannelTab] = useState<'whatsapp' | 'email'>(
+    'whatsapp'
+  );
   const [expandedNotificationId, setExpandedNotificationId] = useState<
     number | null
   >(null);
   const [settingsInitialTab, setSettingsInitialTab] = useState<
-    'storefront' | 'email'
+    'storefront' | 'email' | 'whatsapp'
   >('storefront');
   const [editingNotification, setEditingNotification] =
     useState<EmailNotification | null>(null);
@@ -408,6 +416,90 @@ export function AdminDashboard({
     }
   };
 
+  const handleResendWhatsapp = async (notification: WhatsappNotification) => {
+    setResendingWaId(notification.id);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/whatsapp/${notification.id}/resend`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+          },
+        }
+      );
+      const json = (await res.json()) as {
+        notification?: WhatsappNotification;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || 'تعذر إعادة إرسال رسالة واتساب.');
+      }
+      await fetchOverview();
+      if (json.notification?.deliveryStatus === 'sent') {
+        showTempFeedback('تم إرسال رسالة واتساب عبر Whapi.cloud بنجاح.');
+      } else if (
+        json.notification?.deliveryStatus === 'logged_awaiting_whapi'
+      ) {
+        setError(
+          'تم حفظ الرسالة، لكن لم يتم العثور على WHAPI_API_TOKEN في Secrets لإرسالها فعلياً.'
+        );
+      } else {
+        setError(
+          json.notification?.errorMessage ||
+            'تعذر إرسال رسالة واتساب عبر Whapi.cloud.'
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'تعذر إعادة إرسال رسالة واتساب.'
+      );
+    } finally {
+      setResendingWaId(null);
+    }
+  };
+
+  const handleSendTestWhatsapp = async () => {
+    setTestingWa(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/admin/whatsapp/test', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+        },
+      });
+      const json = (await res.json()) as {
+        delivery?: { status?: string; error?: string | null };
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || 'تعذر إرسال الرسالة التجريبية.');
+      }
+      await fetchOverview();
+      if (json.delivery?.status === 'sent') {
+        showTempFeedback(
+          'تم إرسال رسالة واتساب التجريبية لرقم الإدارة بنجاح.'
+        );
+      } else if (json.delivery?.status === 'logged_awaiting_whapi') {
+        setError(
+          'يرجى إضافة WHAPI_API_TOKEN في Secrets لإتمام الإرسال عبر Whapi.cloud.'
+        );
+      } else {
+        setError(
+          json.delivery?.error || 'تعذر إرسال الرسالة التجريبية عبر Whapi.cloud.'
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'تعذر إرسال الرسالة التجريبية.'
+      );
+    } finally {
+      setTestingWa(false);
+    }
+  };
+
   const handleMarkNotificationRead = async (notification: EmailNotification) => {
     setMarkingReadId(notification.id);
     setError(null);
@@ -537,7 +629,8 @@ export function AdminDashboard({
       return (
         order.trackingCode.toLowerCase().includes(q) ||
         order.customerName.toLowerCase().includes(q) ||
-        order.customerEmail.toLowerCase().includes(q)
+        order.customerEmail.toLowerCase().includes(q) ||
+        (order.phone || '').toLowerCase().includes(q)
       );
     });
   }, [data, orderQuery, orderStatusFilter]);
@@ -546,8 +639,8 @@ export function AdminDashboard({
     analytics: 'الإحصائيات والأداء',
     products: 'إدارة المنتجات والمخزون',
     orders: 'إدارة الطلبات',
-    notifications: 'تنبيهات البريد الإلكتروني',
-    settings: 'تخصيص الموقع والبريد',
+    notifications: 'مركز التنبيهات (واتساب والبريد)',
+    settings: 'تخصيص الموقع والرسائل',
   };
 
   return (
@@ -846,6 +939,11 @@ export function AdminDashboard({
                                 </p>
                                 <p className="text-xs text-[#57534e]">
                                   {order.customerEmail}
+                                  {order.phone ? (
+                                    <span className="font-mono mr-2" dir="ltr">
+                                      · {order.phone}
+                                    </span>
+                                  ) : null}
                                 </p>
                               </td>
                               <td className="py-3 px-4 tabular-nums">
@@ -1123,11 +1221,26 @@ export function AdminDashboard({
                                 <p className="text-sm font-semibold text-[#141413]">
                                   {order.customerName}
                                 </p>
-                                <p className="text-xs text-[#57534e]">
-                                  {order.customerEmail} ·{' '}
-                                  {new Date(order.createdAt).toLocaleString(
-                                    'ar-SA'
+                                <p className="text-xs text-[#57534e] flex flex-wrap items-center gap-1.5">
+                                  <span>{order.customerEmail}</span>
+                                  {order.phone && (
+                                    <>
+                                      <span>·</span>
+                                      <span
+                                        className="inline-flex items-center gap-1 font-mono text-[#141413]"
+                                        dir="ltr"
+                                      >
+                                        <Phone className="w-3 h-3 text-emerald-700" />
+                                        {order.phone}
+                                      </span>
+                                    </>
                                   )}
+                                  <span>·</span>
+                                  <span>
+                                    {new Date(order.createdAt).toLocaleString(
+                                      'ar-SA'
+                                    )}
+                                  </span>
                                 </p>
                               </div>
                             </div>
@@ -1198,185 +1311,405 @@ export function AdminDashboard({
               {/* NOTIFICATIONS TAB */}
               {activeTab === 'notifications' && (
                 <div className="space-y-4">
-                  <div className="bg-white border border-[#e5e5e0] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-base font-semibold text-[#141413]">
-                        مركز التنبيهات البريدية الفورية (Resend)
-                      </h3>
-                      <p className="text-xs text-[#57534e] mt-1">
-                        يتم إرسال رسالة فورية عبر{' '}
-                        <span className="font-mono text-[#141413]">
-                          resend.com
-                        </span>{' '}
-                        إلى{' '}
-                        <span className="font-mono text-[#141413]">
-                          {data.settings.adminNotificationEmail}
-                        </span>{' '}
-                        فور تسجيل كل طلب جديد متضمنة الرمز الفريد وتفاصيل
-                        المنتجات والعميل.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {/* Channel Switcher */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-1 p-1 bg-[#f4f4f1] rounded-lg">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSettingsInitialTab('email');
-                          setActiveTab('settings');
-                        }}
-                        className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#141413] text-white hover:bg-[#9a3412] transition-colors cursor-pointer"
+                        onClick={() => setNotifChannelTab('whatsapp')}
+                        className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          notifChannelTab === 'whatsapp'
+                            ? 'bg-white text-[#141413] shadow-sm'
+                            : 'text-[#57534e] hover:text-[#141413]'
+                        }`}
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>تعديل قالب الرسالة التلقائية</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleEnableBrowserAlerts}
-                        className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1] cursor-pointer"
-                      >
-                        <Bell className="w-3.5 h-3.5" />
+                        <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
                         <span>
-                          {browserAlertsEnabled
-                            ? 'إشعارات المتصفح مفعلة'
-                            : 'تفعيل إشعارات المتصفح'}
+                          إشعارات واتساب (Whapi.cloud) ·{' '}
+                          {data.whatsappNotifications?.length ?? 0}
                         </span>
                       </button>
-                      <span className="text-xs text-[#57534e] tabular-nums">
-                        قيد المتابعة: {data.analytics.unreadNotifications}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setNotifChannelTab('email')}
+                        className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          notifChannelTab === 'email'
+                            ? 'bg-white text-[#141413] shadow-sm'
+                            : 'text-[#57534e] hover:text-[#141413]'
+                        }`}
+                      >
+                        <Mail className="w-3.5 h-3.5 text-[#9a3412]" />
+                        <span>
+                          إشعارات البريد (Resend) · {data.notifications.length}
+                        </span>
+                      </button>
                     </div>
                   </div>
 
-                  <div className="space-y-3">
-                    {data.notifications.length === 0 ? (
-                      <div className="bg-white border border-[#e5e5e0] rounded-xl p-10 text-center text-sm text-[#57534e]">
-                        لم يتم تسجيل أي تنبيهات حتى الآن.
-                      </div>
-                    ) : (
-                      data.notifications.map((notif) => {
-                        const isExpanded =
-                          expandedNotificationId === notif.id;
-                        const isSent = notif.deliveryStatus === 'sent';
-                        const isFailed = notif.deliveryStatus === 'failed';
-                        const isRead = notif.deliveryStatus === 'read';
-                        const canMarkRead = !isRead && !isSent;
+                  {notifChannelTab === 'whatsapp' && (
+                    <div className="space-y-4">
+                      <div className="bg-white border border-[#e5e5e0] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-base font-semibold text-[#141413]">
+                              مركز إشعارات واتساب الفورية (Whapi.cloud)
+                            </h3>
+                            <span
+                              className={`text-[11px] font-medium px-2.5 py-0.5 rounded-md border ${
+                                data.whapiConfigured
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-900 border-amber-200'
+                              }`}
+                            >
+                              {data.whapiConfigured
+                                ? 'WHAPI_API_TOKEN متصل'
+                                : 'بانتظار إضافة WHAPI_API_TOKEN في Secrets'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#57534e] mt-1">
+                            رقم واتساب الإدارة المعتمد:{' '}
+                            <span
+                              className="font-mono font-semibold text-[#141413]"
+                              dir="ltr"
+                            >
+                              {data.settings.adminWhatsappNumber}
+                            </span>{' '}
+                            · يتم إرسال تنبيه فوري للإدارة وتأكيد للعميل عند كل
+                            طلب أو تحديث حالة.
+                          </p>
+                        </div>
 
-                        const statusLabel = isSent
-                          ? 'تم الإرسال عبر Resend'
-                          : isFailed
-                            ? 'تعذر الإرسال عبر Resend'
-                            : isRead
-                              ? 'تمت المراجعة'
-                              : 'بانتظار الإرسال عبر Resend';
-
-                        const statusStyle = isSent || isRead
-                          ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                          : isFailed
-                            ? 'text-red-800 bg-red-50 border-red-200'
-                            : 'text-amber-900 bg-amber-50 border-amber-200';
-
-                        const mailtoHref = `mailto:${encodeURIComponent(
-                          notif.recipientEmail
-                        )}?subject=${encodeURIComponent(
-                          notif.subject
-                        )}&body=${encodeURIComponent(notif.bodyText)}`;
-
-                        return (
-                          <div
-                            key={notif.id}
-                            className="bg-white border border-[#e5e5e0] rounded-xl p-5 space-y-3"
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={testingWa}
+                            onClick={handleSendTestWhatsapp}
+                            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-4">
-                              <div className="space-y-1 min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-mono text-xs font-bold text-[#9a3412]">
-                                    {notif.trackingCode}
-                                  </span>
-                                  <span className="text-sm font-semibold text-[#141413]">
-                                    {notif.subject}
-                                  </span>
-                                </div>
-                                <p className="text-xs text-[#57534e]">
-                                  المستلم: {notif.recipientEmail} · العميل:{' '}
-                                  {notif.customerName} ({notif.customerEmail}) ·{' '}
-                                  {new Date(notif.createdAt).toLocaleString(
-                                    'ar-SA'
-                                  )}
-                                </p>
-                              </div>
+                            <Send className="w-3.5 h-3.5" />
+                            <span>
+                              {testingWa
+                                ? 'جاري الإرسال...'
+                                : 'إرسال رسالة تجريبية'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSettingsInitialTab('whatsapp');
+                              setActiveTab('settings');
+                            }}
+                            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#141413] text-white hover:bg-[#9a3412] transition-colors cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>إعدادات وقوالب واتساب</span>
+                          </button>
+                        </div>
+                      </div>
 
-                              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                <span
-                                  className={`text-xs px-2.5 py-1 rounded-md border ${statusStyle}`}
-                                >
-                                  {statusLabel}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedNotificationId(
-                                      isExpanded ? null : notif.id
-                                    )
-                                  }
-                                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1] cursor-pointer"
-                                >
-                                  {isExpanded ? 'إخفاء التفاصيل' : 'عرض الرسالة'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditNotification(notif)}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1] cursor-pointer"
-                                >
-                                  <Edit3 className="w-3 h-3" />
-                                  <span>تعديل الرسالة</span>
-                                </button>
-                                <a
-                                  href={mailtoHref}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1]"
-                                >
-                                  <Mail className="w-3 h-3" />
-                                  <span>فتح بالبريد</span>
-                                </a>
-                                <button
-                                  type="button"
-                                  disabled={resendingId === notif.id}
-                                  onClick={() => handleResendViaResend(notif)}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#141413] text-white hover:bg-[#292524] disabled:opacity-50 cursor-pointer"
-                                >
-                                  <Send className="w-3 h-3" />
-                                  <span>إرسال عبر Resend</span>
-                                </button>
-                                {canMarkRead && (
-                                  <button
-                                    type="button"
-                                    disabled={markingReadId === notif.id}
-                                    onClick={() =>
-                                      handleMarkNotificationRead(notif)
-                                    }
-                                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1] disabled:opacity-50 cursor-pointer"
-                                  >
-                                    <Check className="w-3 h-3" />
-                                    <span>تمت المراجعة</span>
-                                  </button>
+                      {!data.whapiConfigured && (
+                        <div className="bg-amber-50 border border-amber-200 text-amber-950 rounded-xl px-4 py-3 text-xs leading-relaxed">
+                          لتفعيل الإرسال الفعلي عبر Whapi.cloud، أضف المتغير{' '}
+                          <span className="font-mono font-semibold">
+                            WHAPI_API_TOKEN
+                          </span>{' '}
+                          في قائمة الأسرار (Secrets) ثم اضغط &quot;إرسال رسالة
+                          تجريبية&quot; أو أعد إرسال أي تنبيه مسجل أدناه.
+                        </div>
+                      )}
+
+                      <div className="space-y-3">
+                        {!data.whatsappNotifications ||
+                        data.whatsappNotifications.length === 0 ? (
+                          <div className="bg-white border border-[#e5e5e0] rounded-xl p-10 text-center text-sm text-[#57534e]">
+                            لم يتم تسجيل أي رسائل واتساب حتى الآن. ستظهر هنا
+                            تلقائياً عند وصول طلبات جديدة أو إرسال رسالة تجريبية.
+                          </div>
+                        ) : (
+                          data.whatsappNotifications.map((wa) => {
+                            const isSent = wa.deliveryStatus === 'sent';
+                            const isFailed = wa.deliveryStatus === 'failed';
+                            const statusLabel = isSent
+                              ? 'تم الإرسال عبر واتساب'
+                              : isFailed
+                                ? 'تعذر الإرسال'
+                                : 'مسجل (بانتظار التفعيل)';
+                            const statusStyle = isSent
+                              ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                              : isFailed
+                                ? 'text-red-800 bg-red-50 border-red-200'
+                                : 'text-amber-900 bg-amber-50 border-amber-200';
+                            const targetLabel =
+                              wa.recipientType === 'admin'
+                                ? 'إشعار الإدارة'
+                                : wa.recipientType === 'customer'
+                                  ? 'إشعار العميل'
+                                  : 'رسالة تجريبية';
+
+                            return (
+                              <div
+                                key={wa.id}
+                                className="bg-white border border-[#e5e5e0] rounded-xl p-5 space-y-3"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-4">
+                                  <div className="space-y-1 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono text-xs font-bold text-[#9a3412]">
+                                        {wa.trackingCode}
+                                      </span>
+                                      <span className="text-xs font-medium px-2 py-0.5 rounded bg-[#f4f4f1] text-[#141413]">
+                                        {targetLabel}
+                                      </span>
+                                      <span
+                                        className="font-mono text-xs text-[#141413]"
+                                        dir="ltr"
+                                      >
+                                        {wa.recipientPhone}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-[#57534e]">
+                                      العميل: {wa.customerName} ·{' '}
+                                      {new Date(wa.createdAt).toLocaleString(
+                                        'ar-SA'
+                                      )}
+                                      {wa.whapiMessageId ? (
+                                        <span className="font-mono mr-2">
+                                          · ID: {wa.whapiMessageId}
+                                        </span>
+                                      ) : null}
+                                    </p>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    <span
+                                      className={`text-xs px-2.5 py-1 rounded-md border ${statusStyle}`}
+                                    >
+                                      {statusLabel}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={resendingWaId === wa.id}
+                                      onClick={() => handleResendWhatsapp(wa)}
+                                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#141413] text-white hover:bg-[#292524] disabled:opacity-50 cursor-pointer"
+                                    >
+                                      <Send className="w-3 h-3" />
+                                      <span>
+                                        {resendingWaId === wa.id
+                                          ? 'جاري الإرسال...'
+                                          : 'إعادة إرسال عبر واتساب'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {wa.errorMessage && (
+                                  <p className="text-xs text-red-700">
+                                    تفاصيل Whapi.cloud: {wa.errorMessage}
+                                  </p>
+                                )}
+
+                                <pre className="p-3.5 bg-[#fafaf9] border border-[#e5e5e0] rounded-lg text-xs text-[#141413] whitespace-pre-wrap leading-relaxed font-[family-name:var(--font-cairo)]">
+                                  {wa.messageBody}
+                                </pre>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {notifChannelTab === 'email' && (
+                    <div className="space-y-4">
+                      <div className="bg-white border border-[#e5e5e0] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <h3 className="text-base font-semibold text-[#141413]">
+                            مركز التنبيهات البريدية الفورية (Resend)
+                          </h3>
+                          <p className="text-xs text-[#57534e] mt-1">
+                            يتم إرسال رسالة فورية عبر{' '}
+                            <span className="font-mono text-[#141413]">
+                              resend.com
+                            </span>{' '}
+                            إلى{' '}
+                            <span className="font-mono text-[#141413]">
+                              {data.settings.adminNotificationEmail}
+                            </span>{' '}
+                            فور تسجيل كل طلب جديد متضمنة الرمز الفريد وتفاصيل
+                            المنتجات والعميل.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSettingsInitialTab('email');
+                              setActiveTab('settings');
+                            }}
+                            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#141413] text-white hover:bg-[#9a3412] transition-colors cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>تعديل قالب الرسالة التلقائية</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleEnableBrowserAlerts}
+                            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1] cursor-pointer"
+                          >
+                            <Bell className="w-3.5 h-3.5" />
+                            <span>
+                              {browserAlertsEnabled
+                                ? 'إشعارات المتصفح مفعلة'
+                                : 'تفعيل إشعارات المتصفح'}
+                            </span>
+                          </button>
+                          <span className="text-xs text-[#57534e] tabular-nums">
+                            قيد المتابعة: {data.analytics.unreadNotifications}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        {data.notifications.length === 0 ? (
+                          <div className="bg-white border border-[#e5e5e0] rounded-xl p-10 text-center text-sm text-[#57534e]">
+                            لم يتم تسجيل أي تنبيهات حتى الآن.
+                          </div>
+                        ) : (
+                          data.notifications.map((notif) => {
+                            const isExpanded =
+                              expandedNotificationId === notif.id;
+                            const isSent = notif.deliveryStatus === 'sent';
+                            const isFailed = notif.deliveryStatus === 'failed';
+                            const isRead = notif.deliveryStatus === 'read';
+                            const canMarkRead = !isRead && !isSent;
+
+                            const statusLabel = isSent
+                              ? 'تم الإرسال عبر Resend'
+                              : isFailed
+                                ? 'تعذر الإرسال عبر Resend'
+                                : isRead
+                                  ? 'تمت المراجعة'
+                                  : 'بانتظار الإرسال عبر Resend';
+
+                            const statusStyle =
+                              isSent || isRead
+                                ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                : isFailed
+                                  ? 'text-red-800 bg-red-50 border-red-200'
+                                  : 'text-amber-900 bg-amber-50 border-amber-200';
+
+                            const mailtoHref = `mailto:${encodeURIComponent(
+                              notif.recipientEmail
+                            )}?subject=${encodeURIComponent(
+                              notif.subject
+                            )}&body=${encodeURIComponent(notif.bodyText)}`;
+
+                            return (
+                              <div
+                                key={notif.id}
+                                className="bg-white border border-[#e5e5e0] rounded-xl p-5 space-y-3"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-4">
+                                  <div className="space-y-1 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono text-xs font-bold text-[#9a3412]">
+                                        {notif.trackingCode}
+                                      </span>
+                                      <span className="text-sm font-semibold text-[#141413]">
+                                        {notif.subject}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-[#57534e]">
+                                      المستلم: {notif.recipientEmail} · العميل:{' '}
+                                      {notif.customerName} ({notif.customerEmail}
+                                      ) ·{' '}
+                                      {new Date(notif.createdAt).toLocaleString(
+                                        'ar-SA'
+                                      )}
+                                    </p>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    <span
+                                      className={`text-xs px-2.5 py-1 rounded-md border ${statusStyle}`}
+                                    >
+                                      {statusLabel}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedNotificationId(
+                                          isExpanded ? null : notif.id
+                                        )
+                                      }
+                                      className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1] cursor-pointer"
+                                    >
+                                      {isExpanded
+                                        ? 'إخفاء التفاصيل'
+                                        : 'عرض الرسالة'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openEditNotification(notif)
+                                      }
+                                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1] cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3 h-3" />
+                                      <span>تعديل الرسالة</span>
+                                    </button>
+                                    <a
+                                      href={mailtoHref}
+                                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1]"
+                                    >
+                                      <Mail className="w-3 h-3" />
+                                      <span>فتح بالبريد</span>
+                                    </a>
+                                    <button
+                                      type="button"
+                                      disabled={resendingId === notif.id}
+                                      onClick={() =>
+                                        handleResendViaResend(notif)
+                                      }
+                                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#141413] text-white hover:bg-[#292524] disabled:opacity-50 cursor-pointer"
+                                    >
+                                      <Send className="w-3 h-3" />
+                                      <span>إرسال عبر Resend</span>
+                                    </button>
+                                    {canMarkRead && (
+                                      <button
+                                        type="button"
+                                        disabled={markingReadId === notif.id}
+                                        onClick={() =>
+                                          handleMarkNotificationRead(notif)
+                                        }
+                                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#e5e5e0] text-[#141413] hover:bg-[#f4f4f1] disabled:opacity-50 cursor-pointer"
+                                      >
+                                        <Check className="w-3 h-3" />
+                                        <span>تمت المراجعة</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {notif.errorMessage && (
+                                  <p className="text-xs text-red-700">
+                                    تفاصيل Resend: {notif.errorMessage}
+                                  </p>
+                                )}
+
+                                {isExpanded && (
+                                  <pre className="mt-3 p-4 bg-[#fafaf9] border border-[#e5e5e0] rounded-lg text-xs text-[#141413] whitespace-pre-wrap leading-relaxed font-[family-name:var(--font-cairo)]">
+                                    {notif.bodyText}
+                                  </pre>
                                 )}
                               </div>
-                            </div>
-
-                            {notif.errorMessage && (
-                              <p className="text-xs text-red-700">
-                                تفاصيل Resend: {notif.errorMessage}
-                              </p>
-                            )}
-
-                            {isExpanded && (
-                              <pre className="mt-3 p-4 bg-[#fafaf9] border border-[#e5e5e0] rounded-lg text-xs text-[#141413] whitespace-pre-wrap leading-relaxed font-[family-name:var(--font-cairo)]">
-                                {notif.bodyText}
-                              </pre>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1387,6 +1720,8 @@ export function AdminDashboard({
                   authToken={authToken}
                   initialSettings={data.settings}
                   initialSectionTab={settingsInitialTab}
+                  whapiConfigured={data.whapiConfigured}
+                  onTestWhatsappSent={fetchOverview}
                   onSaved={(updated) => {
                     setData((prev) =>
                       prev ? { ...prev, settings: updated } : prev

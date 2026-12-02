@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { and, eq, gte, inArray, sql } from 'drizzle-orm';
+import { ensureDatabaseTables } from '@/src/db/bootstrap.ts';
 import { db } from '@/src/db/index.ts';
 import { orderItems, orders, products } from '@/src/db/schema.ts';
 import { dispatchAdminOrderNotification } from '@/src/lib/mailer.ts';
+import { dispatchWhatsappOrderNotifications } from '@/src/lib/whatsapp.ts';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -28,6 +30,7 @@ class OrderValidationError extends Error {
 
 export async function POST(request: Request) {
   try {
+    await ensureDatabaseTables();
     const body = (await request.json()) as {
       customerName?: unknown;
       customerEmail?: unknown;
@@ -228,6 +231,25 @@ export async function POST(request: Request) {
       console.error('Failed to record admin email notification:', notifyErr);
     }
 
+    let whatsappNotificationsResult: Awaited<
+      ReturnType<typeof dispatchWhatsappOrderNotifications>
+    > = [];
+    try {
+      whatsappNotificationsResult = await dispatchWhatsappOrderNotifications({
+        orderId: txResult.order.id,
+        trackingCode: txResult.order.trackingCode,
+        customerName: txResult.order.customerName,
+        customerEmail: txResult.order.customerEmail,
+        phone: txResult.order.phone,
+        totalAmount: txResult.order.totalAmount,
+        items: txResult.items,
+        notes: txResult.order.notes,
+        createdAt: txResult.order.createdAt,
+      });
+    } catch (waErr) {
+      console.error('Failed to dispatch WhatsApp notifications:', waErr);
+    }
+
     return NextResponse.json(
       {
         order: txResult.order,
@@ -236,6 +258,8 @@ export async function POST(request: Request) {
         notificationStatus: notification?.deliveryStatus || 'logged',
         notificationRecipient:
           notification?.recipientEmail || 's3904844@mkhb.moe.gov.sa',
+        whatsappStatus:
+          whatsappNotificationsResult[0]?.deliveryStatus || 'skipped',
       },
       { status: 201 }
     );

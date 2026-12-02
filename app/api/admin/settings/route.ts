@@ -8,6 +8,7 @@ import {
   SiteSettingsValues,
   getOrCreateSiteSettings,
 } from '@/src/lib/site-settings.ts';
+import { normalizeWhatsappNumber } from '@/src/lib/whatsapp.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,14 @@ function isSafeImageUrl(url: string): boolean {
   }
 }
 
-const STRING_KEYS: (keyof SiteSettingsValues)[] = [
+type StringSettingKey = Exclude<
+  keyof SiteSettingsValues,
+  'whatsappAdminEnabled' | 'whatsappCustomerEnabled'
+>;
+
+type BooleanSettingKey = 'whatsappAdminEnabled' | 'whatsappCustomerEnabled';
+
+const STRING_KEYS: StringSettingKey[] = [
   'brandName',
   'heroEyebrow',
   'heroTitle',
@@ -56,6 +64,15 @@ const STRING_KEYS: (keyof SiteSettingsValues)[] = [
   'emailIntroText',
   'emailBodyTemplate',
   'emailFooterText',
+  'adminWhatsappNumber',
+  'whatsappAdminTemplate',
+  'whatsappCustomerTemplate',
+  'whatsappStatusTemplate',
+];
+
+const BOOLEAN_KEYS: BooleanSettingKey[] = [
+  'whatsappAdminEnabled',
+  'whatsappCustomerEnabled',
 ];
 
 export async function GET(request: Request) {
@@ -116,7 +133,13 @@ export async function PUT(request: Request) {
         );
       }
       const trimmed = raw.trim();
-      const maxLen = key === 'emailBodyTemplate' ? 4000 : 1500;
+      const maxLen =
+        key === 'emailBodyTemplate' ||
+        key === 'whatsappAdminTemplate' ||
+        key === 'whatsappCustomerTemplate' ||
+        key === 'whatsappStatusTemplate'
+          ? 4000
+          : 1500;
       if (!trimmed || trimmed.length > maxLen) {
         return NextResponse.json(
           { error: `الحقل (${key}) يجب أن يكون بين 1 و${maxLen} حرف.` },
@@ -124,6 +147,32 @@ export async function PUT(request: Request) {
         );
       }
       updates[key] = trimmed;
+    }
+
+    for (const key of BOOLEAN_KEYS) {
+      const raw = body[key];
+      if (raw === undefined) continue;
+      if (typeof raw !== 'boolean') {
+        return NextResponse.json(
+          { error: `القيمة المدخلة للحقل ${key} يجب أن تكون true أو false.` },
+          { status: 400 }
+        );
+      }
+      updates[key] = raw;
+    }
+
+    if (updates.adminWhatsappNumber !== undefined) {
+      const normalizedWa = normalizeWhatsappNumber(updates.adminWhatsappNumber);
+      if (!normalizedWa) {
+        return NextResponse.json(
+          {
+            error:
+              'رقم واتساب الإدارة غير صالح. استخدم الصيغة الدولية مثل 966551892755 أو 0551892755.',
+          },
+          { status: 400 }
+        );
+      }
+      updates.adminWhatsappNumber = normalizedWa;
     }
 
     if (

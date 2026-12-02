@@ -1,7 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { RotateCcw, Save } from 'lucide-react';
+import {
+  CheckCircle2,
+  MessageCircle,
+  RotateCcw,
+  Save,
+  Send,
+  AlertTriangle,
+} from 'lucide-react';
 import { STUDIO_IMAGE_PRESETS, SiteSettings } from '@/src/types/store.ts';
 import {
   DEFAULT_SITE_SETTINGS,
@@ -11,8 +18,10 @@ import {
 interface AdminSiteSettingsEditorProps {
   authToken: string;
   initialSettings: SiteSettings;
-  initialSectionTab?: 'storefront' | 'email';
+  initialSectionTab?: 'storefront' | 'email' | 'whatsapp';
+  whapiConfigured?: boolean;
   onSaved: (updated: SiteSettings) => void;
+  onTestWhatsappSent?: () => void;
   onSuccessMessage: (message: string) => void;
   onErrorMessage: (message: string) => void;
 }
@@ -20,11 +29,13 @@ interface AdminSiteSettingsEditorProps {
 const TEMPLATE_TOKENS = [
   { token: '{{trackingCode}}', label: 'الرمز الفريد' },
   { token: '{{customerName}}', label: 'اسم العميل' },
+  { token: '{{phone}}', label: 'رقم الجوال' },
   { token: '{{customerEmail}}', label: 'بريد العميل' },
   { token: '{{itemsList}}', label: 'تفاصيل المنتجات' },
   { token: '{{totalAmount}}', label: 'الإجمالي' },
   { token: '{{notes}}', label: 'الملاحظات' },
   { token: '{{brandName}}', label: 'اسم المتجر' },
+  { token: '{{statusLabel}}', label: 'حالة الطلب' },
   { token: '{{date}}', label: 'التاريخ' },
 ];
 
@@ -32,7 +43,9 @@ export function AdminSiteSettingsEditor({
   authToken,
   initialSettings,
   initialSectionTab = 'storefront',
+  whapiConfigured = false,
   onSaved,
+  onTestWhatsappSent,
   onSuccessMessage,
   onErrorMessage,
 }: AdminSiteSettingsEditorProps) {
@@ -71,15 +84,37 @@ export function AdminSiteSettingsEditor({
       initialSettings.emailBodyTemplate ||
       DEFAULT_SITE_SETTINGS.emailBodyTemplate,
     emailFooterText: initialSettings.emailFooterText,
+    adminWhatsappNumber:
+      initialSettings.adminWhatsappNumber ||
+      DEFAULT_SITE_SETTINGS.adminWhatsappNumber,
+    whatsappAdminEnabled:
+      initialSettings.whatsappAdminEnabled ??
+      DEFAULT_SITE_SETTINGS.whatsappAdminEnabled,
+    whatsappCustomerEnabled:
+      initialSettings.whatsappCustomerEnabled ??
+      DEFAULT_SITE_SETTINGS.whatsappCustomerEnabled,
+    whatsappAdminTemplate:
+      initialSettings.whatsappAdminTemplate ||
+      DEFAULT_SITE_SETTINGS.whatsappAdminTemplate,
+    whatsappCustomerTemplate:
+      initialSettings.whatsappCustomerTemplate ||
+      DEFAULT_SITE_SETTINGS.whatsappCustomerTemplate,
+    whatsappStatusTemplate:
+      initialSettings.whatsappStatusTemplate ||
+      DEFAULT_SITE_SETTINGS.whatsappStatusTemplate,
   });
 
-  const [sectionTab, setSectionTab] = useState<'storefront' | 'email'>(
-    initialSectionTab
-  );
+  const [sectionTab, setSectionTab] = useState<
+    'storefront' | 'email' | 'whatsapp'
+  >(initialSectionTab);
   const [saving, setSaving] = useState(false);
+  const [testingWhatsapp, setTestingWhatsapp] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const updateField = (key: keyof SiteSettingsValues, value: string) => {
+  const updateField = <K extends keyof SiteSettingsValues>(
+    key: K,
+    value: SiteSettingsValues[K]
+  ) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -146,15 +181,57 @@ export function AdminSiteSettingsEditor({
     }
   };
 
+  const handleTestWhatsapp = async () => {
+    setTestingWhatsapp(true);
+    try {
+      const res = await fetch('/api/admin/whatsapp/test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ phone: form.adminWhatsappNumber }),
+      });
+      const json = (await res.json()) as {
+        delivery?: { status?: string; error?: string | null };
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || 'تعذر إرسال رسالة الاختبار عبر واتساب.');
+      }
+      onTestWhatsappSent?.();
+      if (json.delivery?.status === 'sent') {
+        onSuccessMessage(
+          `تم إرسال رسالة واتساب تجريبية بنجاح إلى ${form.adminWhatsappNumber} عبر Whapi.cloud.`
+        );
+      } else if (json.delivery?.status === 'logged_awaiting_whapi') {
+        onErrorMessage(
+          'تم تسجيل الرسالة، لكن لم يتم العثور على WHAPI_API_TOKEN في Secrets لإرسالها فعلياً.'
+        );
+      } else {
+        onErrorMessage(
+          json.delivery?.error || 'تعذر إرسال رسالة الاختبار عبر Whapi.cloud.'
+        );
+      }
+    } catch (err) {
+      onErrorMessage(
+        err instanceof Error ? err.message : 'تعذر اختبار واتساب.'
+      );
+    } finally {
+      setTestingWhatsapp(false);
+    }
+  };
+
   const previewVars: Record<string, string> = {
     trackingCode: 'NW-84F2-91C0',
     customerName: 'خالد السبيعي',
+    phone: '966501234567',
     customerEmail: 'khalid@example.com',
-    itemsList:
-      '1. سماعات استوديو لاسلكية أوبسيديان (AUD-OBS-01) | الكمية: 1 | السعر: 1290 ر.س | المجموع: 1290 ر.س',
+    itemsList: '1. سماعات استوديو أوبسيديان × 1 — 1,290 ر.س',
     totalAmount: '1,290',
     notes: 'التوصيل مساءً',
     brandName: form.brandName,
+    statusLabel: 'جاري التجهيز',
     date: '٢٠٢٦/١٢/٠١',
   };
 
@@ -167,11 +244,11 @@ export function AdminSiteSettingsEditor({
       <div className="bg-white border border-[#e5e5e0] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 className="text-base font-bold text-[#141413]">
-            تخصيص الموقع والنصوص ورسائل البريد الإلكتروني
+            تخصيص الموقع ورسائل البريد وواتساب
           </h3>
           <p className="text-xs text-[#57534e] mt-1">
-            عدّل جميع عناوين المتجر والواجهة والخطوات وبريد استقبال الإشعارات
-            ومحتوى رسائل Resend الفورية.
+            عدّل نصوص المتجر وإشعارات البريد وقوالب رسائل واتساب المرتبطة بـ
+            Whapi.cloud.
           </p>
         </div>
 
@@ -190,6 +267,17 @@ export function AdminSiteSettingsEditor({
             </button>
             <button
               type="button"
+              onClick={() => setSectionTab('whatsapp')}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                sectionTab === 'whatsapp'
+                  ? 'bg-white text-[#141413] shadow-sm'
+                  : 'text-[#57534e] hover:text-[#141413]'
+              }`}
+            >
+              إشعارات واتساب
+            </button>
+            <button
+              type="button"
               onClick={() => setSectionTab('email')}
               className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 sectionTab === 'email'
@@ -197,7 +285,7 @@ export function AdminSiteSettingsEditor({
                   : 'text-[#57534e] hover:text-[#141413]'
               }`}
             >
-              البريد الإلكتروني والرسائل
+              البريد الإلكتروني
             </button>
           </div>
 
@@ -804,6 +892,189 @@ export function AdminSiteSettingsEditor({
                 <p className="pt-2 border-t border-[#e5e5e0] text-[#57534e]">
                   {applyPreviewVars(form.emailFooterText)}
                 </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {sectionTab === 'whatsapp' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white border border-[#e5e5e0] rounded-xl p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#e5e5e0]">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-emerald-700" />
+                <h4 className="text-sm font-bold text-[#141413]">
+                  إعدادات الربط مع Whapi.cloud
+                </h4>
+              </div>
+              {whapiConfigured ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>WHAPI_API_TOKEN متصل</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>بانتظار إضافة WHAPI_API_TOKEN في Secrets</span>
+                </span>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#141413] mb-1">
+                رقم واتساب الإدارة (مع رمز الدولة)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  dir="ltr"
+                  placeholder="966551892755"
+                  value={form.adminWhatsappNumber}
+                  onChange={(e) =>
+                    updateField('adminWhatsappNumber', e.target.value)
+                  }
+                  className="flex-1 min-w-[200px] px-3.5 py-2 text-sm font-mono border border-[#e5e5e0] rounded-lg focus:outline-none focus:border-[#141413]"
+                />
+                <button
+                  type="button"
+                  disabled={testingWhatsapp}
+                  onClick={handleTestWhatsapp}
+                  className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {testingWhatsapp ? 'جاري الإرسال...' : 'إرسال رسالة تجريبية'}
+                  </span>
+                </button>
+              </div>
+              <p className="text-[11px] text-[#57534e] mt-1">
+                يدعم الصيغة الدولية مثل 966551892755 أو الصيغة المحلية
+                0551892755.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 bg-[#fafaf9] border border-[#e5e5e0] rounded-lg p-3.5">
+              <label className="flex items-center gap-2.5 text-xs font-medium text-[#141413] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.whatsappAdminEnabled}
+                  onChange={(e) =>
+                    updateField('whatsappAdminEnabled', e.target.checked)
+                  }
+                  className="rounded border-[#e5e5e0]"
+                />
+                <span>
+                  إرسال تنبيه واتساب فوري لرقم الإدارة عند وصول طلب جديد
+                </span>
+              </label>
+              <label className="flex items-center gap-2.5 text-xs font-medium text-[#141413] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.whatsappCustomerEnabled}
+                  onChange={(e) =>
+                    updateField('whatsappCustomerEnabled', e.target.checked)
+                  }
+                  className="rounded border-[#e5e5e0]"
+                />
+                <span>
+                  إرسال تأكيد الطلب وتحديثات الحالة عبر واتساب لجوال العميل
+                </span>
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#141413] mb-1">
+                قالب رسالة تنبيه الإدارة (طلب جديد)
+              </label>
+              <textarea
+                rows={6}
+                required
+                value={form.whatsappAdminTemplate}
+                onChange={(e) =>
+                  updateField('whatsappAdminTemplate', e.target.value)
+                }
+                className="w-full px-3.5 py-2 text-xs leading-relaxed border border-[#e5e5e0] rounded-lg focus:outline-none focus:border-[#141413]"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {TEMPLATE_TOKENS.map((item) => (
+                  <button
+                    key={`wa-admin-${item.token}`}
+                    type="button"
+                    onClick={() =>
+                      updateField(
+                        'whatsappAdminTemplate',
+                        `${form.whatsappAdminTemplate}\n${item.label}: ${item.token}`.trim()
+                      )
+                    }
+                    className="px-2 py-1 text-[11px] font-mono bg-[#fafaf9] border border-[#e5e5e0] rounded text-[#57534e] hover:text-[#141413] cursor-pointer"
+                  >
+                    + {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#141413] mb-1">
+                قالب رسالة تأكيد الطلب للعميل
+              </label>
+              <textarea
+                rows={5}
+                required
+                value={form.whatsappCustomerTemplate}
+                onChange={(e) =>
+                  updateField('whatsappCustomerTemplate', e.target.value)
+                }
+                className="w-full px-3.5 py-2 text-xs leading-relaxed border border-[#e5e5e0] rounded-lg focus:outline-none focus:border-[#141413]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#141413] mb-1">
+                قالب رسالة تحديث حالة الطلب للعميل
+              </label>
+              <textarea
+                rows={4}
+                required
+                value={form.whatsappStatusTemplate}
+                onChange={(e) =>
+                  updateField('whatsappStatusTemplate', e.target.value)
+                }
+                className="w-full px-3.5 py-2 text-xs leading-relaxed border border-[#e5e5e0] rounded-lg focus:outline-none focus:border-[#141413]"
+              />
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#e5e5e0] rounded-xl p-6 space-y-5">
+            <h4 className="text-sm font-bold text-[#141413] pb-3 border-b border-[#e5e5e0]">
+              معاينة حية لرسائل واتساب الصادرة
+            </h4>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#141413]">
+                1. إشعار الإدارة ({form.adminWhatsappNumber})
+              </p>
+              <div className="bg-[#f0fdf4] border border-emerald-200 rounded-xl p-4 text-xs text-[#141413] whitespace-pre-line leading-relaxed">
+                {applyPreviewVars(form.whatsappAdminTemplate)}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#141413]">
+                2. تأكيد الطلب لرقم العميل
+              </p>
+              <div className="bg-[#fafaf9] border border-[#e5e5e0] rounded-xl p-4 text-xs text-[#141413] whitespace-pre-line leading-relaxed">
+                {applyPreviewVars(form.whatsappCustomerTemplate)}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#141413]">
+                3. تنبيه تحديث حالة الطلب للعميل
+              </p>
+              <div className="bg-[#fafaf9] border border-[#e5e5e0] rounded-xl p-4 text-xs text-[#141413] whitespace-pre-line leading-relaxed">
+                {applyPreviewVars(form.whatsappStatusTemplate)}
               </div>
             </div>
           </div>

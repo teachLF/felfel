@@ -6,6 +6,7 @@ import {
   orderItems,
   orders,
   products,
+  whatsappNotifications,
 } from '@/src/db/schema.ts';
 import { verifyAdminRequest } from '@/src/lib/admin-auth.ts';
 import { ensureCatalogSeeded } from '@/src/lib/seed.ts';
@@ -25,17 +26,27 @@ export async function GET(request: Request) {
   try {
     await ensureCatalogSeeded();
 
-    const [allProducts, allOrders, allItems, allNotifications, settings] =
-      await Promise.all([
-        db.select().from(products).orderBy(asc(products.id)),
-        db.select().from(orders).orderBy(desc(orders.createdAt)),
-        db.select().from(orderItems),
-        db
-          .select()
-          .from(emailNotifications)
-          .orderBy(desc(emailNotifications.createdAt)),
-        getOrCreateSiteSettings(),
-      ]);
+    const [
+      allProducts,
+      allOrders,
+      allItems,
+      allNotifications,
+      allWhatsappNotifications,
+      settings,
+    ] = await Promise.all([
+      db.select().from(products).orderBy(asc(products.id)),
+      db.select().from(orders).orderBy(desc(orders.createdAt)),
+      db.select().from(orderItems),
+      db
+        .select()
+        .from(emailNotifications)
+        .orderBy(desc(emailNotifications.createdAt)),
+      db
+        .select()
+        .from(whatsappNotifications)
+        .orderBy(desc(whatsappNotifications.createdAt)),
+      getOrCreateSiteSettings(),
+    ]);
 
     const itemsByOrderId = new Map<number, typeof allItems>();
     for (const item of allItems) {
@@ -143,6 +154,8 @@ export async function GET(request: Request) {
       products: allProducts,
       orders: enrichedOrders,
       notifications: allNotifications,
+      whatsappNotifications: allWhatsappNotifications,
+      whapiConfigured: Boolean(process.env.WHAPI_API_TOKEN?.trim()),
       analytics: {
         totalRevenue,
         totalOrders,

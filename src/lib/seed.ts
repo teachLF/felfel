@@ -1,4 +1,5 @@
 import { count } from 'drizzle-orm';
+import { ensureDatabaseTables } from '../db/bootstrap.ts';
 import { db } from '../db/index.ts';
 import {
   emailNotifications,
@@ -85,6 +86,7 @@ export async function ensureCatalogSeeded(): Promise<void> {
 
   seedPromise = (async () => {
     try {
+      await ensureDatabaseTables();
       const [{ value: productCount }] = await db
         .select({ value: count() })
         .from(products);
